@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from enso import model, series, weekly
-from enso.build import build
+from enso.build import DECIMALS, build
 from enso.config import load_config
 from enso.phasespace import compute
 from enso.site.pages import all_pages, phase
@@ -133,7 +133,8 @@ def test_anomaly_axis_has_the_same_scale_as_the_series(site, key):
     cycle = CFG.dataset(key).quantity != "anomaly"
     if cycle:
         left, right = layout["yaxis"]["range"], layout["yaxis2"]["range"]
-        assert left[1] - left[0] == pytest.approx(right[1] - right[0])
+        # Each axis end is rounded to DECIMALS places, so equal spans can differ by two rounding steps.
+        assert left[1] - left[0] == pytest.approx(right[1] - right[0], abs=2 * 10.0 ** -DECIMALS)
         assert layout["yaxis"]["dtick"] == layout["yaxis2"]["dtick"]
         assert layout["yaxis2"]["overlaying"] == "y"
     else:
