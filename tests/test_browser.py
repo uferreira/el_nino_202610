@@ -588,7 +588,8 @@ def test_compare_overlays_monthly_and_weekly_and_plays_them_together(browser, ba
     assert tb.startswith(w["periods"][j])
     from datetime import date
     gap = (date.fromisoformat(tb[:10]) - date.fromisoformat(ta[:7] + "-15")).days
-    assert 0 <= gap <= 31, (ta, tb)
+    # Weekly dates are week centres (Wednesdays): the week holding the 15th can be dated up to 3 days earlier.
+    assert -3 <= gap <= 31, (ta, tb)
     assert page.text_content("[data-player-label]") == f["calendar_labels"][pos // f["play"]["step"]]
     assert errors == []
 
@@ -632,7 +633,8 @@ def test_compare_plays_the_weekly_record_to_its_last_week(browser, base_url, sit
     page.select_option("select[name='b']", "callao")
     _idle(page)
     page.wait_for_timeout(200)
-    assert page.locator("[data-player-scrub]").get_attribute("max") == str(_load_cal_last(site, "nino12"))
+    assert int(page.locator("[data-player-scrub]").get_attribute("max")) == max(
+        _load_cal_last(site, "nino12"), _load_cal_last(site, "callao"))
     assert errors == []
 
 
