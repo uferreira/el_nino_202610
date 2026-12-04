@@ -152,6 +152,41 @@ def test_theme_toggle_repaints_the_plots(browser, base_url):
     assert errors == []
 
 
+SWATCH = "(sel) => getComputedStyle(document.querySelector(sel)).borderTopColor"
+LINE = """(role) => document.querySelector("[data-plot='time']").data
+  .find(t => t.meta.role === role).line.color"""
+RIGHT_AXIS = """() => { const a = document.querySelector("[data-plot='time']")._fullLayout.yaxis2;
+  return [a.title.font.color, a.tickfont.color]; }"""
+
+
+def _rgb(hex_colour):
+    n = int(hex_colour[1:], 16)
+    return f"rgb({n >> 16}, {(n >> 8) & 255}, {n & 255})"
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_key_explains_the_thin_and_bold_lines_for_records_with_a_seasonal_cycle(browser, base_url, scheme):
+    bold = "[data-key='anomaly']"
+    page, errors = _open(browser, base_url + "index.html?ds=nino12&ev=", color_scheme=scheme)
+    assert page.is_visible(bold)
+    assert page.text_content(bold) == "Bold: filtered anomaly, seasonal cycle removed (right axis)"
+    assert page.text_content("[data-key='series']") == "Thin: observed SST (left axis)"
+    assert "Bold" not in page.text_content("#phase .hint")
+    # swatches, and the right axis's title and tick labels, match the lines
+    for role in ("series", "anomaly"):
+        assert page.evaluate(SWATCH, f".swatch--{role}") == _rgb(page.evaluate(LINE, role))
+    assert page.evaluate(RIGHT_AXIS) == [page.evaluate(LINE, "anomaly")] * 2
+    # no seasonal cycle: one line, no entries
+    page.select_option("select[name='ds']", "nino34")
+    _idle(page)
+    assert not page.is_visible(bold) and not page.is_visible("[data-key='series']")
+    # sea level names its own quantity
+    page.select_option("select[name='ds']", "callao")
+    _idle(page)
+    assert page.text_content("[data-key='series']") == "Thin: observed sea level (left axis)"
+    assert errors == []
+
+
 def test_phone_layout_has_no_modebar_and_no_horizontal_scroll(browser, base_url):
     page, errors = _open(browser, base_url + "index.html", width=390)
     assert page.evaluate("document.documentElement.scrollWidth") <= 390

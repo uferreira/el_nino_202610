@@ -331,6 +331,8 @@ select {
 .swatch--recent { border-top-color: var(--recent); }
 .swatch--highlight { border-top-color: var(--highlight); border-top-width: 3px; }
 .swatch--provisional { border-top: 2px dashed var(--recent); }
+.swatch--series { border-top: 1px solid var(--series); }     /* time panel: thin observed line */
+.swatch--anomaly { border-top: 2px solid var(--anomaly); }   /* time panel: bold filtered anomaly */
 .swatch--slot { border-top-width: 3px; }
 .swatch--faint { border-top: 1px solid var(--text-2); opacity: 0.4; }
 .swatch--bold { border-top: 3px solid var(--text-2); }

@@ -116,6 +116,14 @@
       if (s.name === 'band') s.fillcolor = t.band;
     });
     var meta = fig.layout.meta || {};
+    // An axis that belongs to one line: title and tick labels in that line's colour.
+    Object.keys(meta.axis_roles || {}).forEach(function (name) {
+      var color = (t.roles[meta.axis_roles[name]] || {}).line;
+      var axis = fig.layout[name];
+      if (!color || !axis) return;
+      axis.title = Object.assign({}, axis.title, { font: Object.assign({}, (axis.title || {}).font, { color: color }) });
+      axis.tickfont = Object.assign({}, axis.tickfont, { color: color });
+    });
     if (narrow.matches && meta.narrow_top !== undefined) {
       fig.layout.margin = Object.assign({}, fig.layout.margin, { t: meta.narrow_top });
     }

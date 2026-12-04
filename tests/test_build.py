@@ -141,6 +141,20 @@ def test_anomaly_axis_has_the_same_scale_as_the_series(site, key):
         assert "overlaying" not in json.dumps(layout)
 
 
+@pytest.mark.parametrize("key", [d.key for d in CFG.datasets])
+def test_time_key_names_the_thin_and_bold_lines_only_with_a_seasonal_cycle(site, key):
+    data = _phase(site, key)
+    ds = CFG.dataset(key)
+    layout = data["figures"]["time"]["layout"]
+    if ds.quantity == "anomaly":                       # one line, one axis: no key entries
+        assert data["time_key"] is None
+        assert layout["meta"]["axis_roles"] == {}
+    else:
+        thin = "observed SST" if ds.group.key == "sst" else "observed sea level"
+        assert data["time_key"] == {"thin": thin}
+        assert layout["meta"]["axis_roles"] == {"yaxis2": "anomaly"}   # the right axis
+
+
 @pytest.mark.parametrize("key", ["nino12", "callao", "nino34"])
 def test_readout_shows_the_observation_and_a_provisional_rate(site, key):
     data = _phase(site, key)

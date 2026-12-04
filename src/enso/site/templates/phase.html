@@ -44,6 +44,8 @@
         <li><span class="swatch swatch--history"></span>Whole record<span class="key__detail" data-field="window"></span></li>
         <li><span class="swatch swatch--recent"></span>Latest 12 months</li>
         <li><span class="swatch swatch--provisional"></span><span>Provisional, last <span data-field="provisional_span"></span></span></li>
+        <li data-optional="time_key" data-key="series"><span class="swatch swatch--series"></span><span>Thin: <span data-field="time_key.thin"></span> (left axis)</span></li>
+        <li data-optional="time_key" data-key="anomaly"><span class="swatch swatch--anomaly"></span><span>Bold: filtered anomaly, seasonal cycle removed (right axis)</span></li>
         <li class="key__highlight" hidden><span class="swatch swatch--highlight"></span><span data-field="highlight.range"></span>
           <button type="button" class="link-button" data-action="clear">Clear</button></li>
       </ul>
@@ -51,7 +53,7 @@
       <div class="plot-box">
         <div class="plot plot--fill" data-plot="time" role="img" aria-label="Time series of the value, its anomaly and its rate of change"></div>
       </div>
-      <p class="hint">Bold: the filtered anomaly (seasonal cycle removed). Drag across the time series to highlight a period; double-click or Clear removes it.</p>
+      <p class="hint">Drag across the time series to highlight a period; double-click or Clear removes it.</p>
     </div>
   </div>
 

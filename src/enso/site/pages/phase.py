@@ -245,7 +245,10 @@ def time_figure(ps: PhaseSeries, cfg: Config) -> dict:
         fig.layout[ax(y_anom)].update(range=[lo - pad - m, hi + pad - m], showgrid=False,
                                       tick0=0, dtick=step,
                                       title={"text": f"Anomaly ({unit})"})
+        # site.js colours this axis's title and tick labels like the bold line.
+        axis_roles = {ax(y_anom): "anomaly"}
     else:
+        axis_roles = {}
         fig.layout["yaxis"].update(range=padded(ps.anomaly, 0.06),
                                    title={"text": f"{lab['value_short']} ({unit})"})
     fig.layout[ax(y_rate)].update(title={"text": lab["rate_short"]}, range=padded(ps.V_month, 0.06))
@@ -270,7 +273,8 @@ def time_figure(ps: PhaseSeries, cfg: Config) -> dict:
 
     fig.update_layout(
         margin={"l": 64, "r": 56 if cycle else 16, "t": 28, "b": 28},
-        meta={"narrow_top": 8},   # phones: no PNG button, so no room needed above
+        meta={"narrow_top": 8,    # phones: no PNG button, so no room needed above
+              "axis_roles": axis_roles},
         showlegend=False,
         hovermode="x",
         hoverdistance=-1,
@@ -332,6 +336,14 @@ def readout(ps: PhaseSeries, cfg: Config) -> dict:
     }
 
 
+def time_key(ps: PhaseSeries) -> dict | None:
+    """Key entries for the time panel's two value lines, or None when it has
+    only one (records without a seasonal cycle)."""
+    if not ps.has_seasonal_cycle:
+        return None
+    return {"thin": "observed SST" if ps.dataset.group.key == "sst" else "observed sea level"}
+
+
 def events(ps: PhaseSeries, cfg: Config) -> list[dict]:
     """Each event as the first and last sample inside its months (for a
     weekly record: the first week in its first month, the last in its last)."""
@@ -384,6 +396,7 @@ def build_dataset(cfg: Config, key: str) -> dict:
         "gap_filled_months": int(ps.gap_filled.sum()),
         "loop": {"x": rnd(ps.T, dv), "y": rnd(ps.V, dr)},
         "now": readout(ps, cfg),
+        "time_key": time_key(ps),
         "events": events(ps, cfg),
         # Animation, in loop points: per speed unit (a month, or a week), per
         # sample, and the tail behind the dot (12 months).
