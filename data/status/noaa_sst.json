@@ -2,29 +2,29 @@
  "source_type": "noaa_sst",
  "datasets": {
   "nino12": {
-   "last_attempt": "2026-12-02",
-   "last_result": "SAME",
-   "checked": "2026-12-02"
+   "last_attempt": "2026-12-04",
+   "last_result": "OK",
+   "checked": "2026-12-04"
   },
   "nino12w": {
-   "last_attempt": "2026-12-02",
-   "last_result": "OK",
-   "checked": "2026-12-02"
+   "last_attempt": "2026-12-04",
+   "last_result": "SAME",
+   "checked": "2026-12-04"
   },
   "nino3": {
-   "last_attempt": "2026-12-02",
-   "last_result": "SAME",
-   "checked": "2026-12-02"
+   "last_attempt": "2026-12-04",
+   "last_result": "OK",
+   "checked": "2026-12-04"
   },
   "nino34": {
-   "last_attempt": "2026-12-02",
-   "last_result": "SAME",
-   "checked": "2026-12-02"
+   "last_attempt": "2026-12-04",
+   "last_result": "OK",
+   "checked": "2026-12-04"
   },
   "nino4": {
-   "last_attempt": "2026-12-02",
-   "last_result": "SAME",
-   "checked": "2026-12-02"
+   "last_attempt": "2026-12-04",
+   "last_result": "OK",
+   "checked": "2026-12-04"
   }
  }
 }
