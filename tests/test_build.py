@@ -174,7 +174,10 @@ def test_event_indices_point_at_the_event_months(site, key):
     data = _phase(site, key)
     months = [p[:7] for p in data["periods"]]          # a week belongs to its month
     for ev, cfg_ev in zip(data["events"], CFG.events):
-        assert months[ev["i0"]] == cfg_ev.start and (ev["i0"] == 0 or months[ev["i0"] - 1] < cfg_ev.start)
+        # The window holds whole years: with data ending in May to August, the weekly one
+        # starts after April 1982 and the 1982-83 event begins with the window.
+        start = max(cfg_ev.start, months[0])
+        assert months[ev["i0"]] == start and (ev["i0"] == 0 or months[ev["i0"] - 1] < start)
         end = cfg_ev.end or months[-1]
         assert months[ev["i1"]] == end and (ev["i1"] == len(months) - 1 or months[ev["i1"] + 1] > end)
 
@@ -254,7 +257,8 @@ def test_weekly_events_cover_the_same_months_as_monthly(site):
             assert "running" in ew["range"]
             assert ew["range"].split(" to ")[0] == em["range"].split(" to ")[0]
         else:
-            assert ew["range"] == em["range"]
+            assert ew["range"].split(" to ")[1] == em["range"].split(" to ")[1]
+            assert ew["i0"] == 0 or ew["range"] == em["range"]      # cut only by the window's start
     for e in w["events"]:           # about 4.35 weeks per month
         assert e["i1"] > e["i0"]
 
@@ -280,10 +284,11 @@ def test_compare_weekly_record_has_a_calendar_map(site):
     assert cal[0] == -1 and (np.diff(cal) >= 0).all()
     assert cal[-2] < cal[-1] or cal[-2] == cal[-1]
     assert _load(site, "data/compare/model.json")["cal_last"] is None
-    # each calendar point (k per month, the first at mid-month) shows the week nearest its date
+    # Each calendar point (k per month, the first at mid-month) shows the week nearest its date:
+    # half a week, plus up to 3 days because the calendar's months are equally long (30.44 days).
     for i in (len(cal) // 3, len(cal) // 2 + 2):
         day = np.datetime64(f["calendar"][i // k] + "-15") + np.timedelta64(round((i % k) * 30.4375 / k), "D")
-        assert abs((np.datetime64(w["periods"][cal[i]]) - day).astype(int)) <= 4
+        assert abs((np.datetime64(w["periods"][cal[i]]) - day).astype(int)) <= 6
     assert w["play"] == {"step": 1, "tail": 52}
     assert _load(site, "data/compare/nino12.json")["cal_map"] is None            # monthly: unchanged
     # The calendar covers every record (starts at or before the monthly window, which moves a

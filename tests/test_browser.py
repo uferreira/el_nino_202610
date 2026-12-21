@@ -583,7 +583,10 @@ def test_changing_between_monthly_and_weekly_while_playing_keeps_the_month(brows
     page.wait_for_timeout(200)
     assert _state(page) == "paused"
     assert page.text_content("[data-player-label]").endswith(month)       # "3 Jan 1990" for "Jan 1990"
-    assert 440 < _pos(page) < 500                                         # week 470 of the record, not 900
+    monthly, weekly = (json.loads((site / f"data/phase/{k}.json").read_text(encoding="utf-8"))
+                       for k in ("nino12", "nino12w"))
+    at = weekly["periods"][_pos(page) // weekly["play"]["step"]]           # the same month, not point 900
+    assert at[:7] == monthly["periods"][900 // monthly["play"]["step"]]
     page.select_option("select[name='ds']", "nino12")
     _idle(page)
     page.wait_for_timeout(200)
@@ -608,7 +611,8 @@ def test_compare_overlays_monthly_and_weekly_and_plays_them_together(browser, ba
     assert "NINO1+2 weekly" in page.text_content("#compare [data-slot-key='B']")
     page.select_option("[data-player-speed]", "48")
     page.click("[data-player-toggle]")
-    _wait_pos(page, 400)
+    # Past the weekly record's first week, whose place on the calendar moves with the data.
+    _wait_pos(page, next(i for i, j in enumerate(w["cal_map"]) if j >= 0) + 40)
     page.click("[data-player-toggle]")
     pos = _pos(page)
     a, b = page.evaluate(PLAY, {"slot": "A"}), page.evaluate(PLAY, {"slot": "B"})
