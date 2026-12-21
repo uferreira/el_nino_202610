@@ -153,13 +153,17 @@ Get-ScheduledTaskInfo -TaskName 'el_nino_202610 sea level update'    # last and 
 
 Without PowerShell: `python -m enso.publish --source-type uhslc --status`.
 
-- **"uncommitted changes"**: the run never starts on a dirty tree. Commit or
-  stash your own work, then run it again.
-- **"git pull --rebase failed before the update"**: a local commit conflicts
-  with the remote. Inspect with `git status` and `git log @{u}..`; usually
-  `git reset --hard @{u}` (drops the local commit) and run again.
-- **"git push failed twice"**: the commit is kept locally; the next run
-  pulls, rebuilds and pushes it. Check that `git push` works by hand.
+A run that was cut off (sleep, shutdown, no network) needs nothing: the next
+run puts back the files it left, drops its unpushed commit if that conflicts,
+and downloads again. What still needs you:
+
+- **"uncommitted changes"**: the files listed are your own work, not the
+  updater's. Commit or stash them, then run it again.
+- **"git pull --rebase failed before the update"**: no network, or a commit of
+  yours conflicts with the remote. Inspect with `git status` and `git log @{u}..`.
+- **"the push failed and there are other local commits"**: commits of yours are
+  not pushed yet. `git pull --rebase`, `git push`, then run it again.
+- **"git push failed twice"**: check that `git push` works by hand.
 - **"the tests failed on the new data"**: nothing was committed and the tree
   was restored; the log shows the failing test.
 - **SST run red at "Check that sea level is being updated"**: the PC task has

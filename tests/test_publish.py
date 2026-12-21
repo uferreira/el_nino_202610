@@ -126,6 +126,103 @@ def test_a_second_failure_stops_loudly_and_leaves_the_remote_alone(repos):
     assert _git(repos.remote, "rev-parse", "main") == head
 
 
+class Dies(Fake):
+    """A run that is cut off after its build, as on 9 December 2026: the PC slept
+    during the tests and the updater crashed when it woke up."""
+    restores = True
+
+    def test(self):
+        raise RuntimeError("cut off")
+
+    def _restore(self):
+        if self.restores:
+            super()._restore()
+
+
+def test_a_run_that_crashes_leaves_a_clean_tree(repos):
+    with pytest.raises(RuntimeError, match="cut off"):
+        Dies(repos.pc, "uhslc", "v1", write_status=True).run()
+    assert _git(repos.pc, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("staged", [False, True])
+def test_leftovers_of_a_killed_run_do_not_block_the_next_one(repos, staged):
+    """A run killed outright cannot clean up. Its files are only what the
+    next run downloads and builds again, so that run drops them and goes on."""
+    killed = Dies(repos.pc, "uhslc", "v1", write_status=True)
+    killed.restores = False
+    with pytest.raises(RuntimeError):
+        killed.run()
+    if staged:                                 # killed between git add and git commit
+        _git(repos.pc, "add", "-A")
+    assert _git(repos.pc, "status", "--porcelain") != ""
+    Fake(repos.ci, "noaa_sst", "v1").run()     # meanwhile the other writer publishes
+    assert Fake(repos.pc, "uhslc", "v2", write_status=True).run() == publish.EXIT_OK
+    assert _remote_file(repos, "docs/footer.txt") == "sea v2\nsst v1\n"
+    assert _git(repos.pc, "status", "--porcelain") == ""
+
+
+def _reject_pushes(repos):
+    hook = repos.remote / "hooks" / "pre-receive"
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    return hook
+
+
+def test_a_commit_that_was_never_pushed_does_not_block_the_next_run(repos):
+    """Its docs/ conflicts with the other writer's, so git pull --rebase fails."""
+    hook = _reject_pushes(repos)
+    with pytest.raises(publish.PublishError, match="failed twice"):
+        Fake(repos.pc, "uhslc", "v1").run()
+    hook.unlink()
+    Fake(repos.ci, "noaa_sst", "v1").run()
+    assert Fake(repos.pc, "uhslc", "v2").run() == publish.EXIT_OK
+    assert _remote_file(repos, "docs/footer.txt") == "sea v2\nsst v1\n"
+
+
+def test_my_own_unpushed_commit_is_never_dropped(repos):
+    (repos.pc / "notes.txt").write_text("my work\n")
+    _git(repos.pc, "add", "-A")
+    _git(repos.pc, "commit", "-qm", "my work")
+    _reject_pushes(repos)
+    with pytest.raises(publish.PublishError, match="other local commits"):
+        Fake(repos.pc, "uhslc", "v1").run()
+    assert "my work" in _git(repos.pc, "log", "--format=%s")
+    assert (repos.pc / "notes.txt").exists()
+
+
+def test_my_own_uncommitted_work_still_stops_the_run_and_is_not_touched(repos):
+    (repos.pc / "notes.txt").write_text("my work\n")
+    (repos.pc / "docs" / "footer.txt").write_text("built from my work\n")
+    with pytest.raises(publish.PublishError, match="uncommitted changes"):
+        Fake(repos.pc, "uhslc", "v1").run()
+    assert (repos.pc / "notes.txt").read_text() == "my work\n"
+    assert (repos.pc / "docs" / "footer.txt").read_text() == "built from my work\n"
+
+
+def test_git_status_is_tried_again_after_a_failure(repos, monkeypatch):
+    """On 15 December 2026 the first git status after the PC woke up failed."""
+    real, calls = subprocess.run, []
+
+    def flaky(cmd, *args, **kw):
+        if cmd[:2] == ["git", "status"]:
+            calls.append(cmd)
+            if len(calls) == 1:
+                return subprocess.CompletedProcess(cmd, 1, "", "just woke up")
+        return real(cmd, *args, **kw)
+
+    monkeypatch.setattr(publish.subprocess, "run", flaky)
+    monkeypatch.setattr(publish.time, "sleep", lambda s: None)
+    assert Fake(repos.pc, "uhslc", "v1").run() == publish.EXIT_OK
+    assert _remote_file(repos, "data/series/sea.csv") == "sea v1\n"
+
+
+def test_an_unexpected_error_is_reported_as_nothing_published(monkeypatch, capsys):
+    monkeypatch.setattr(publish.Publisher, "run", lambda self: 1 / 0)
+    assert publish.main(["--source-type", "uhslc"]) == publish.EXIT_FAILED
+    assert "PUBLISH FAILED: ZeroDivisionError" in capsys.readouterr().err
+
+
 def test_a_file_the_writer_does_not_own_stops_the_run(repos):
     head = _git(repos.remote, "rev-parse", "main")
     with pytest.raises(publish.PublishError, match="does not own"):

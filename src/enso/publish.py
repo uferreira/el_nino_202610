@@ -17,6 +17,13 @@ its own files:
 
 Any other change in the working tree stops the run before it commits.
 
+A run that is cut off (the PC sleeps, shuts down, loses the network) must not
+block the next one. Whatever goes wrong, the run puts its own files back as
+committed; if it was killed before it could, the next run does so first. The
+same holds for a data commit that was never pushed and now conflicts with the
+remote. Nothing is lost: the run downloads and builds those files again.
+Files and commits that are not its own are never touched.
+
 Publishing: ``git pull --rebase``, rebuild docs/ (the other writer's data may
 have arrived), amend, push. If the rebase conflicts (both rebuilt docs/) or
 the push is rejected (the other writer pushed in between), it retries once:
@@ -34,6 +41,8 @@ import argparse
 import os
 import subprocess
 import sys
+import time
+import traceback
 from pathlib import Path
 
 from enso import series, status, weekly
@@ -124,9 +133,14 @@ class Publisher:
         return p
 
     def _changes(self) -> list[str]:
-        out = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"],
-                             cwd=self.root, capture_output=True, text=True, check=True).stdout
-        return [line[3:].strip().strip('"') for line in out.splitlines() if line.strip()]
+        for wait in (5, 30, 0):       # git can fail for a moment when the PC wakes up
+            p = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"],
+                               cwd=self.root, capture_output=True, text=True)
+            if p.returncode == 0:
+                return [line[3:].strip().strip('"') for line in p.stdout.splitlines() if line.strip()]
+            log(f"git status failed (exit {p.returncode}): {p.stderr.strip()}")
+            time.sleep(wait)
+        raise PublishError("git status failed three times")
 
     def _staged(self) -> bool:
         return subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=self.root).returncode != 0
@@ -136,8 +150,15 @@ class Publisher:
                            capture_output=True, text=True)
         return int(p.stdout.strip() or 0) if p.returncode == 0 else 0
 
+    def _unpushed_are_own(self) -> bool:
+        """Do the commits not yet pushed change only own files?"""
+        p = subprocess.run(["git", "log", "--name-only", "--format=", "@{u}..HEAD"], cwd=self.root,
+                           capture_output=True, text=True)
+        return p.returncode == 0 and all(self._owned(f) for f in p.stdout.splitlines() if f)
+
     def _restore(self) -> None:
         """Put the own paths back as committed, so the next run starts clean."""
+        self.git("reset", "-q", "--", *self.own_paths, check=False)     # staged, not committed
         self.git("checkout", "--", *self._tracked(self.own_paths), check=False)
         self.git("clean", "-fdq", "--", *self.own_paths, check=False)
 
@@ -160,36 +181,50 @@ class Publisher:
     # -- the run ------------------------------------------------------------
 
     def run(self) -> int:
-        if self._changes():
-            raise PublishError("the working tree has uncommitted changes:\n  "
-                               + "\n  ".join(self._changes()))
+        dirty = self._changes()
+        foreign = [p for p in dirty if not self._owned(p)]
+        if foreign:
+            raise PublishError("the working tree has uncommitted changes:\n  " + "\n  ".join(foreign))
+        if dirty:
+            log(f"an earlier run was cut off: putting back the {len(dirty)} files it left")
+            self._restore()
         if self.push:
-            upstream = subprocess.run(["git", "rev-parse", "--abbrev-ref", "@{u}"], cwd=self.root,
-                                      capture_output=True, text=True)
-            if upstream.returncode != 0:
-                raise PublishError("the branch has no upstream to push to; "
-                                   "run 'git push -u origin main' once")
-            if self.git("pull", "--rebase", check=False).returncode != 0:
-                self.git("rebase", "--abort", check=False)
-                raise PublishError("git pull --rebase failed before the update; "
-                                   "a local commit conflicts with the remote")
+            self._pull()
+        try:
+            return self._update()
+        except BaseException:
+            self._restore()
+            raise
 
+    def _pull(self) -> None:
+        upstream = subprocess.run(["git", "rev-parse", "--abbrev-ref", "@{u}"], cwd=self.root,
+                                  capture_output=True, text=True)
+        if upstream.returncode != 0:
+            raise PublishError("the branch has no upstream to push to; "
+                               "run 'git push -u origin main' once")
+        if self.git("pull", "--rebase", check=False).returncode == 0:
+            return
+        self.git("rebase", "--abort", check=False)
+        if not (self._ahead() and self._unpushed_are_own()):
+            raise PublishError("git pull --rebase failed before the update: no network, "
+                               "or a local commit conflicts with the remote")
+        log("an earlier run's commit was never pushed and conflicts with the remote: dropping it")
+        self.git("reset", "--hard", "@{u}")
+
+    def _update(self) -> int:
         results = self.fetch()
         failed = [k for k, line in results if line.startswith("FAILED")]
         if len(failed) == len(results):
-            self._restore()
             raise PublishError("every download failed: " + ", ".join(failed))
         if self.write_status:
             status.record(self.source_type, results, directory=self.root / "data" / "status")
 
         self.build()
         if self.run_tests and not self.test():
-            self._restore()
             raise PublishError("the tests failed on the new data; nothing committed")
 
         stray = [p for p in self._changes() if not self._owned(p)]
         if stray:
-            self._restore()
             raise PublishError("the update changed files it does not own:\n  " + "\n  ".join(stray))
 
         if self._commit():
@@ -217,6 +252,9 @@ class Publisher:
             log("rebase conflict: retrying once")
 
         # Retry: start from the remote, re-apply only our data, rebuild.
+        if not self._unpushed_are_own():       # the reset below would drop them
+            raise PublishError("the push failed and there are other local commits; "
+                               "run 'git pull --rebase' and 'git push' by hand")
         self.git("fetch")
         self.git("reset", "--hard", "@{u}")
         for p, data in saved.items():
@@ -247,6 +285,11 @@ def main(argv: list[str] | None = None) -> int:
         prefix = "::error::" if "GITHUB_ACTIONS" in os.environ else ""
         first, *rest = str(exc).splitlines()
         print(f"{prefix}PUBLISH FAILED: {first}", *rest, sep="\n", file=sys.stderr, flush=True)
+        return EXIT_FAILED
+    except Exception as exc:       # a bug or a broken machine: still a failed run, not a partial one
+        traceback.print_exc()
+        prefix = "::error::" if "GITHUB_ACTIONS" in os.environ else ""
+        print(f"{prefix}PUBLISH FAILED: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
         return EXIT_FAILED
     if code == EXIT_PARTIAL:
         log("published, but some downloads failed (their committed records were kept)")
